@@ -13,7 +13,22 @@ from sqlalchemy.orm import Session
 
 from app.models import SocialAccount
 from app.platforms.base.platform_interface import PlatformInterface
-from app.sec.encryption import decrypt_token
+from app.sec.encryption import decrypt_token, encrypt_token
+
+_ENCRYPTED_FIELDS = ("access_token", "refresh_token")
+
+
+async def refresh_account_tokens(
+    db: Session, account: SocialAccount, adapter: PlatformInterface
+) -> None:
+    """Refresh the account's tokens via the adapter and save them —
+    re-encrypted, like the connect flow stores them."""
+    new_tokens = await adapter.refresh_token(account)
+    for k, v in new_tokens.items():
+        if hasattr(account, k) and v is not None:
+            setattr(account, k, encrypt_token(v) if k in _ENCRYPTED_FIELDS else v)
+    account.updated_at = datetime.now(timezone.utc)
+    db.commit()
 
 
 async def get_ready_account(
@@ -30,12 +45,7 @@ async def get_ready_account(
         return None
 
     if account.expires_at and account.expires_at < datetime.now(timezone.utc):
-        new_tokens = await adapter.refresh_token(account)
-        for k, v in new_tokens.items():
-            if hasattr(account, k) and v is not None:
-                setattr(account, k, v)
-        account.updated_at = datetime.now(timezone.utc)
-        db.commit()
+        await refresh_account_tokens(db, account, adapter)
 
     account.access_token = decrypt_token(account.access_token)
     if account.refresh_token:

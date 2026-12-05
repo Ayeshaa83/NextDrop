@@ -13,6 +13,7 @@ from app.crud import artist as artist_crud
 from app.models import User, Track, TrackDistribution, SocialAccount, DistributionStatus
 from app.platforms.registry import registry
 from app.sec.encryption import decrypt_token
+from app.services.platform_accounts import refresh_account_tokens
 from app.sec.rate_limiter import limiter
 
 router = APIRouter()
@@ -217,12 +218,7 @@ async def distribute_track(
         # Token refresh logic is typically handled by the endpoint wrapping it,
         # but to ensure robustness, we refresh if expired right before uploading.
         if account.expires_at and account.expires_at < datetime.now(timezone.utc):
-            new_tokens = await adapter.refresh_token(account)
-            for k, v in new_tokens.items():
-                if hasattr(account, k) and v is not None:
-                    setattr(account, k, v)
-            account.updated_at = datetime.now(timezone.utc)
-            db.commit()
+            await refresh_account_tokens(db, account, adapter)
             
         # Decrypt tokens before using them in the adapter
         account.access_token = decrypt_token(account.access_token)

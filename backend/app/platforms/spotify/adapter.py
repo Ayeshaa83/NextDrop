@@ -19,6 +19,7 @@ from app.platforms.base import PlatformInterface, DistributionResult, PlatformAn
 from app.models.social_auth import SocialAccount
 from app.models.music import Track
 from app.sec.config import settings
+from app.sec.encryption import decrypt_token
 
 
 class SpotifyPlatformAdapter(PlatformInterface):
@@ -144,12 +145,16 @@ class SpotifyPlatformAdapter(PlatformInterface):
         if not account.refresh_token:
             raise ValueError("No refresh token stored. User must reconnect Spotify.")
 
+        # Stored tokens are Fernet-encrypted; Spotify needs the raw value.
+        # decrypt_token passes an already-decrypted value through unchanged.
+        refresh_token = decrypt_token(account.refresh_token)
+
         async with httpx.AsyncClient() as client:
             resp = await client.post(
                 self.TOKEN_URL,
                 data={
                     "grant_type": "refresh_token",
-                    "refresh_token": account.refresh_token,
+                    "refresh_token": refresh_token,
                 },
                 headers={
                     "Authorization": self._basic_auth(),
@@ -162,7 +167,7 @@ class SpotifyPlatformAdapter(PlatformInterface):
         expires_at = datetime.utcnow() + timedelta(seconds=data.get("expires_in", 3600))
         return {
             "access_token": data["access_token"],
-            "refresh_token": data.get("refresh_token", account.refresh_token),
+            "refresh_token": data.get("refresh_token", refresh_token),
             "expires_at": expires_at,
         }
 

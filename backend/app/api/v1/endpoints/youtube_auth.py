@@ -14,6 +14,7 @@ from app.models import User, SocialAccount, SocialStats
 from app.platforms.registry import registry
 from app.sec.config import settings
 from app.sec.encryption import encrypt_token, decrypt_token
+from app.services.platform_accounts import refresh_account_tokens
 
 
 router = APIRouter()
@@ -221,13 +222,8 @@ async def youtube_stats(
             youtube = registry.get_adapter("youtube")
             if not youtube:
                 raise ValueError("Adapter missing")
-                
-            new_tokens = await youtube.refresh_token(account)
-            for k, v in new_tokens.items():
-                if hasattr(account, k) and v is not None:
-                    setattr(account, k, v)
-            account.updated_at = datetime.now(timezone.utc)
-            db.commit()
+
+            await refresh_account_tokens(db, account, youtube)
         except Exception:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -305,12 +301,7 @@ async def youtube_refresh_token(
     
     try:
         youtube = registry.get_adapter("youtube")
-        new_tokens = await youtube.refresh_token(account)
-        for k, v in new_tokens.items():
-            if hasattr(account, k) and v is not None:
-                setattr(account, k, v)
-        account.updated_at = datetime.now(timezone.utc)
-        db.commit()
+        await refresh_account_tokens(db, account, youtube)
         return {"message": "Token refreshed successfully", "expires_at": account.expires_at}
     except httpx.HTTPStatusError:
         raise HTTPException(

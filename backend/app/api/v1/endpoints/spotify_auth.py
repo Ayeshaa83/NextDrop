@@ -14,6 +14,7 @@ from app.models import User, SocialAccount
 from app.platforms.registry import registry
 from app.sec.config import settings
 from app.sec.encryption import encrypt_token, decrypt_token
+from app.services.platform_accounts import refresh_account_tokens
 
 
 router = APIRouter()
@@ -180,14 +181,7 @@ async def spotify_refresh_token(
     
     try:
         spotify = registry.get_adapter("spotify")
-        new_tokens = await spotify.refresh_token(account)
-        
-        for k, v in new_tokens.items():
-            if hasattr(account, k) and v is not None:
-                setattr(account, k, v)
-        account.updated_at = datetime.now(timezone.utc)
-        
-        db.commit()
+        await refresh_account_tokens(db, account, spotify)
         return {"message": "Token refreshed successfully", "expires_at": account.expires_at}
     except httpx.HTTPStatusError:
         raise HTTPException(

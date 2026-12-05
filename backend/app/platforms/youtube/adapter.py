@@ -21,6 +21,7 @@ from app.platforms.base import PlatformInterface, DistributionResult, PlatformAn
 from app.models.social_auth import SocialAccount
 from app.models.music import Track
 from app.sec.config import settings
+from app.sec.encryption import decrypt_token
 
 
 class YouTubePlatformAdapter(PlatformInterface):
@@ -153,13 +154,17 @@ class YouTubePlatformAdapter(PlatformInterface):
         if not account.refresh_token:
             raise ValueError("No refresh token stored. User must reconnect YouTube.")
 
+        # Stored tokens are Fernet-encrypted; Google needs the raw value.
+        # decrypt_token passes an already-decrypted value through unchanged.
+        refresh_token = decrypt_token(account.refresh_token)
+
         async with httpx.AsyncClient() as client:
             resp = await client.post(
                 self.TOKEN_URL,
                 data={
                     "client_id": self.client_id,
                     "client_secret": self.client_secret,
-                    "refresh_token": account.refresh_token,
+                    "refresh_token": refresh_token,
                     "grant_type": "refresh_token",
                 },
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -170,7 +175,7 @@ class YouTubePlatformAdapter(PlatformInterface):
         expires_at = datetime.utcnow() + timedelta(seconds=data.get("expires_in", 3600))
         return {
             "access_token": data["access_token"],
-            "refresh_token": data.get("refresh_token", account.refresh_token),
+            "refresh_token": data.get("refresh_token", refresh_token),
             "expires_at": expires_at,
         }
 
